@@ -3,4 +3,12 @@
   "name": "foreman",
   "compatibility_date": "2026-11-06",
   "pages_build_output_dir": "./dist",
+  "env": {
+    "production": {
+      "vars": {
+        // Public PostHog client key. Preview builds get no key.
+        "PUBLIC_POSTHOG_KEY": "phc_ydp4qxgAzjHBKiH6oGe8WzCfnPtVc4hwF3NHY3VK3Uca",
+      },
+    },
+  },
 }

@@ -114,7 +114,9 @@ const stars = await starCount(repo);
       enhanceStarButtons(document);
     </script>
     <script>
-      import { initAnalytics } from "../lib/analytics";
+      import { initAnalytics, track } from "../lib/analytics";
+      import { Events } from "../lib/events";
+      import { watchOutboundClicks } from "../lib/outbound";
       import {
         createConsentStore,
         mountConsentBanner,
@@ -128,9 +130,12 @@ const stars = await starCount(repo);
           host: import.meta.env.PUBLIC_POSTHOG_HOST,
           consent,
         });
+        watchOutboundClicks(document, (props) =>
+          track(Events.outboundClicked, props),
+        );
         mountConsentBanner(consent, {
           message:
-            "foreman counts visits with PostHog. Accept allows cookies, session recordings and heatmaps.",
+            "foreman counts visits and GitHub link clicks with PostHog. Accept allows cookies, session recordings and heatmaps.",
           privacyHref: "https://steamfield.io/privacy",
         });
       }

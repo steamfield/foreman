@@ -38,8 +38,13 @@ coverage: ## Tests with coverage
 	bunx vitest run --coverage
 
 build: ## Static production build into dist/
-	bunx astro build
-	node --test tests/build.test.mjs
+	@# Pages provides the build branch. Wrangler vars need exporting for Astro's static build.
+	@if [ -z "$${PUBLIC_POSTHOG_KEY+x}" ] && { [ "$$CF_PAGES:$$CF_PAGES_BRANCH" = 1:main ] || [ "$(production_build)" = 1 ]; }; then \
+		PUBLIC_POSTHOG_KEY=$$(node -p 'require("wrangler").unstable_readConfig({ env: "production" }).vars.PUBLIC_POSTHOG_KEY ?? ""') || exit; \
+		[ -n "$$PUBLIC_POSTHOG_KEY" ] || { echo 'Missing production PUBLIC_POSTHOG_KEY in wrangler.jsonc.' >&2; exit 1; }; \
+		export PUBLIC_POSTHOG_KEY; \
+	fi; \
+	bunx astro build && node --test tests/build.test.mjs
 
 brand: ## Render the WebP icons, lockups, social cards and manifest from public/brand/*.svg
 	bun scripts/brand.ts
@@ -51,6 +56,7 @@ deploy-preview: build ## Manual preview (BRANCH, CLOUDFLARE_API_TOKEN and CLOUDF
 	@[ -n "$$CLOUDFLARE_API_TOKEN" ] && [ -n "$$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$$BRANCH" ] || { echo 'Set CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and BRANCH.' >&2; exit 1; }
 	bunx wrangler pages deploy dist --branch "$$BRANCH"
 
+deploy: production_build = 1
 deploy: build ## Manual production deploy (CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID required)
 	@[ -n "$$CLOUDFLARE_API_TOKEN" ] && [ -n "$$CLOUDFLARE_ACCOUNT_ID" ] || { echo 'Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.' >&2; exit 1; }
 	bunx wrangler pages deploy dist --branch main

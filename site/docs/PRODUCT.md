@@ -62,6 +62,7 @@ Must (v1)
 - Works without JS, respects reduced motion, demos are keyboard-operable.
 - `llms.txt`, social card, sitemap, canonical URLs.
 - PostHog events: `install_copied {method}`, `section_viewed {id}`, `command_tab {name}`, `demo_replayed {id}`.
+- `outbound_clicked {destination, target_repo, product, surface, link_kind}` records GitHub link clicks as intent to visit the foreman repo.
 
 Should
 

@@ -178,9 +178,10 @@ each page asks `api.github.com` for the repo's public star count (cached 6 hours
 in localStorage).
 
 The catalog in `src/lib/events.ts` declares `install_copied {method}`,
-`section_viewed {id}`, `command_tab {name}` and `demo_replayed {id}`. Islands
-call the typed `track()` later. Keep flat scalar snake_case properties; never
-send typed free text, emails or tokens. Queued calls are capped at 50.
+`section_viewed {id}`, `command_tab {name}` and `demo_replayed {id}`.
+`outbound_clicked {destination, target_repo, product, surface, link_kind}` records clicks to the foreman GitHub repo.
+Call the typed `track()` with flat scalar snake_case properties. Keep typed free
+text, emails and tokens out of events. Queued calls are capped at 50.
 
 ## Deploy
 
@@ -188,9 +189,11 @@ Cloudflare Pages project: `foreman`, git integration mode, production branch `ma
 Set root directory `site`, build command `make build`, output `dist`, and Bun as
 the package manager. Set `BUN_VERSION=1.4.2` and `NODE_VERSION=26.13.0` in Pages.
 Production follows `main`; enable branch previews in the Pages dashboard.
-There is no GitHub deployment workflow. Set `PUBLIC_POSTHOG_KEY` and optional
-`PUBLIC_POSTHOG_HOST` as Pages build environment variables for each environment.
-Static output has no runtime environment variables or Functions.
+There is no GitHub deployment workflow. `make build` uses the public PostHog
+client key from `wrangler.jsonc` for Pages builds on `main` and `make deploy` uses
+it for manual production uploads. Preview builds default to an empty key. An
+explicit `PUBLIC_POSTHOG_KEY`, including the blank value used by `make e2e`,
+overrides this behavior. Static output has no runtime environment variables or Functions.
 
 `public/_headers` sets security headers and immutable caching for hashed assets;
 HTML, feeds and sitemap retain Pages' revalidating cache. Add `public/_redirects`
@@ -213,14 +216,13 @@ only for moved content, never for trailing slashes or `.html` canonicalization.
 
 ## Deferred
 
-Landing page design, final tokens, font imports and event callers.
+Landing page design, final tokens and font imports.
 
 ## Pending user actions
 
 - Connect the GitHub repository to the `foreman` Pages project with the settings
   above and attach `foreman.steamfield.io`; confirm a preview and production deploy.
-- Set the shared Steamfield PostHog project key in Pages build environments and
-  enable cookieless tracking in that project's settings.
+- Confirm cookieless tracking is enabled in the shared Steamfield PostHog project.
 - For optional manual uploads, provide a Pages-edit API token scoped to the
   account and its account ID in the command's environment.
 

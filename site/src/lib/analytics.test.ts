@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 import { createConsentStore, mountConsentBanner } from "@steamfield/ui/consent";
+import { CopyCommand } from "@steamfield/ui/react/copy";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PostHog, type CaptureResult } from "posthog-js";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InstallPanel } from "../components/landing/InstallPanel";
 import * as analytics from "./analytics";
 import { Events } from "./events";
 
@@ -239,15 +243,73 @@ it("withdraws recording and heatmaps when a cached page returns after a sibling 
   ).toBe(true);
 });
 
-it("BaseLayout gates analytics and the shared banner on the build key", () => {
+it.each(["hero", "install tabs"])(
+  "tracks only successful copies from %s",
+  async (control) => {
+    const { load, seen } = offlineSdk();
+    await analytics.initAnalytics(config(), load);
+    const command = "npm i -g @steamfield/foreman";
+    const method = "npm";
+    if (control === "hero") {
+      render(
+        createElement(
+          "div",
+          { "data-install-copy": method },
+          createElement(CopyCommand, {
+            id: "hero-install",
+            command,
+            label: "Copy install command",
+          }),
+        ),
+      );
+      await import("../scripts/site");
+    } else {
+      render(
+        createElement(InstallPanel, {
+          options: [{ id: method, label: method, command }],
+        }),
+      );
+    }
+
+    const button = screen.getByRole("button", { name: /^Copy/ });
+    const successfulWrite = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new Error("Clipboard denied"))
+      .mockReturnValueOnce(successfulWrite.promise);
+    const copies = () => seen.filter((event) => !event.event.startsWith("$"));
+
+    fireEvent.click(button);
+    await screen.findByText(/^Copy failed/);
+    expect(copies()).toEqual([]);
+
+    fireEvent.click(button);
+    expect(copies()).toEqual([]);
+    successfulWrite.resolve();
+    await waitFor(() =>
+      expect(
+        copies().map(({ event, properties }) => ({
+          event,
+          method: properties.method,
+          site: properties.site,
+        })),
+      ).toEqual([{ event: "install_copied", method, site: "foreman" }]),
+    );
+    expect(JSON.stringify(copies())).not.toContain(command);
+  },
+);
+
+it("BaseLayout gates analytics, outbound clicks and the shared banner on the build key", () => {
   expect(entrySource).toMatch(
     /import\s*\{[^}]*\binitAnalytics\b[^}]*\}\s*from\s*["'][^"']*lib\/analytics["']/,
   );
-  expect(entrySource).toMatch(/if \(key\)/);
-  expect(entrySource).toMatch(/\binitAnalytics\(/);
-  expect(entrySource).toMatch(
-    /createConsentStore\(\{ domain: "steamfield.io" \}\)/,
+  const keyed = entrySource.match(
+    /^([ \t]*)if \(key\) \{([\s\S]*?)^\1\}/m,
+  )?.[2];
+  expect(keyed).toMatch(/\binitAnalytics\(/);
+  expect(keyed).toMatch(
+    /watchOutboundClicks\(\s*document,\s*\(props\) =>\s*track\(Events\.outboundClicked, props\)/,
   );
-  expect(entrySource).toMatch(/mountConsentBanner\(consent/);
-  expect(entrySource).toContain("https://steamfield.io/privacy");
+  expect(keyed).toMatch(/createConsentStore\(\{ domain: "steamfield.io" \}\)/);
+  expect(keyed).toMatch(/mountConsentBanner\(consent/);
+  expect(keyed).toContain("https://steamfield.io/privacy");
 });
