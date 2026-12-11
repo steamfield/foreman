@@ -5161,7 +5161,10 @@ child.on("exit", code => process.exit(code ?? 1));
       yield* Scope.close(scope, Exit.void);
       yield* TestClock.adjust(1000);
       const recovered = Effect.gen(function* () {
-        while ((yield* Store.readRun(run.dir)).state === "waiting") yield* Effect.yieldNow;
+        // Time passes while this waits: a run-file write retried on a transient Windows sharing
+        // violation (this loop's own reads cause them) backs off on the test clock.
+        while ((yield* Store.readRun(run.dir)).state === "waiting")
+          yield* TestClock.adjust("20 millis");
         return "recovered";
       });
       expect(

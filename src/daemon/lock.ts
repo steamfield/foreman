@@ -25,7 +25,10 @@ export const takeLock = Effect.fn("daemon.takeLock")(function* (dataDir: string)
   return yield* Effect.try({
     try: () => {
       try {
-        database.exec("PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE");
+        // IMMEDIATE takes SQLite's RESERVED lock, which only one connection can hold. EXCLUSIVE
+        // then escalates past SHARED, which simultaneous contenders also hold, so each could
+        // refuse the other and leave the home with no owner.
+        database.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE");
         return true;
       } catch (error) {
         // SQLITE_BUSY is the only failure that establishes another owner.
