@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { type Duration, Effect, FileSystem } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { takeLock } from "../src/daemon/lock";
 import { bunExecutable, testTempRoot } from "./helpers/platform";
@@ -27,10 +27,15 @@ const alive = (pid: number) => {
     throw error;
   }
 };
-// Bounded well under the fixture's 30 second idle limit, so only the orphan checks can pass it.
-const exitsWithin = Effect.fnUntraced(function* (pid: number) {
-  while (alive(pid)) yield* Effect.sleep(20);
-}, Effect.timeout("5 seconds"));
+// A fixture's first start on a loaded Windows runner transpiles it and the daemon source, which
+// has taken over 4 seconds. Allow what the real client allows a launch.
+const COLD_START = "10 seconds";
+// Each budget stays well under the fixture's 30 second idle limit, so only the exit under test
+// can pass it.
+const exitsWithin = (pid: number, budget: Duration.Input) =>
+  Effect.gen(function* () {
+    while (alive(pid)) yield* Effect.sleep(20);
+  }).pipe(Effect.timeout(budget));
 const spawnFixture = Effect.fnUntraced(function* (dataDir: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* spawner.spawn(
@@ -48,7 +53,8 @@ describe("daemon fixture", () => {
       const dataDir = yield* temp();
       assert.isTrue(yield* takeLock(dataDir));
       const child = yield* spawnFixture(dataDir);
-      yield* exitsWithin(Number(child.pid));
+      // Measured from the spawn, so the budget includes the fixture's cold start.
+      yield* exitsWithin(Number(child.pid), COLD_START);
       assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(`${dataDir}/ready`));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -62,7 +68,7 @@ describe("daemon fixture", () => {
       const child = yield* spawnFixture(dataDir);
       while (!(yield* fs.exists(`${dataDir}/ready`))) yield* Effect.sleep(20);
       yield* fs.remove(dataDir, { recursive: true });
-      yield* exitsWithin(Number(child.pid));
+      yield* exitsWithin(Number(child.pid), "5 seconds");
     }).pipe(Effect.timeout("10 seconds"), Effect.provide(NodeServices.layer)),
   );
 
@@ -80,7 +86,7 @@ describe("daemon fixture", () => {
           if (alive(pid)) process.kill(pid, "SIGKILL");
         }),
       );
-      yield* exitsWithin(pid);
-    }).pipe(Effect.timeout("15 seconds"), Effect.provide(NodeServices.layer)),
+      yield* exitsWithin(pid, "5 seconds");
+    }).pipe(Effect.timeout("25 seconds"), Effect.provide(NodeServices.layer)),
   );
 });

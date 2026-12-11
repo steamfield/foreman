@@ -5749,7 +5749,8 @@ child.on("exit", code => process.exit(code ?? 1));
                 expect(outcome).toContain(`${kind.padEnd(12)}unit`);
                 if (command === "answer") {
                   expect(outcome).toContain("q2 (question): Next decision?");
-                  expect(outcome).not.toContain("q1");
+                  // A whole token: the random temp-dir name in the output can contain "q1".
+                  expect(outcome).not.toMatch(/\bq1\b/);
                 } else expect(outcome).toMatch(/turn: +2 \(followup\)/);
               }
             }).pipe(Effect.provide(platform)),
@@ -6439,8 +6440,11 @@ else { require("node:child_process").spawn(process.execPath, [${JSON.stringify(f
       const pending = yield* f.start().pipe(Effect.forkChild);
       while (!(yield* f.fs.exists(marker))) yield* Effect.yieldNow;
       yield* TestClock.adjust("5 seconds");
+      // The test clock has passed the probe's bound, so an unbounded probe never finishes. What is
+      // left runs on the live clock: killing the probe (up to its 2 second forceKillAfter plus a
+      // one second grace, and taskkill on Windows), then the rest of the start. Allow it 10.
       const outcome = yield* TestClock.withLive(
-        Fiber.join(pending).pipe(Effect.timeoutOption("1 second")),
+        Fiber.join(pending).pipe(Effect.timeoutOption("10 seconds")),
       );
       expect(outcome._tag).toBe("Some");
       if (outcome._tag === "Some")
@@ -6478,7 +6482,9 @@ else { require("node:child_process").spawn(process.execPath, [${JSON.stringify(f
       const pending = yield* f
         .start({ name: Schema.decodeUnknownSync(D.RunName)("other"), worktree: other })
         .pipe(Effect.forkChild);
-      const waited = yield* f.wait({ timeoutMs: 200 });
+      // Returns as soon as the question is routed. The second start's thread/start never gets a
+      // reply, so a question blocked behind it never arrives within any deadline.
+      const waited = yield* f.wait({ timeoutMs: 10_000 });
       expect(waited.runs).toMatchObject([{ kind: "question" }]);
       yield* Fiber.interrupt(pending);
     }).pipe(Effect.provide(platform)),
