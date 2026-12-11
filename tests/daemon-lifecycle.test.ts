@@ -87,6 +87,28 @@ const ready = Effect.fnUntraced(function* (dataDir: string) {
     yield* Effect.yieldNow;
   }
 });
+// A Bun fixture daemon's first start on a loaded Windows runner transpiles the fixture and the
+// daemon source, which has taken over 3 seconds. Allow what the real client allows a launch.
+const CHILD_START = "10 seconds";
+/** Waits, on the live clock, for a fixture daemon running in a child process to answer. */
+const childReady = Effect.fnUntraced(function* (dataDir: string) {
+  while (true) {
+    const result = yield* Effect.result(ping(dataDir));
+    if (result._tag === "Success") return result.success;
+    yield* Effect.sleep(20);
+  }
+}, Effect.timeout(CHILD_START));
+/**
+ * Stops whichever daemon answers for the data directory and waits for its process to exit.
+ * A daemon runs in its data directory and holds its lock and log files there, and Windows
+ * refuses to remove a directory while any process still has it open (EBUSY).
+ */
+const stopDaemon = Effect.fnUntraced(function* (dataDir: string) {
+  const running = yield* ping(dataDir).pipe(Effect.result);
+  yield* shutdown(dataDir);
+  if (running._tag === "Success" && running.success._tag === "Pong")
+    yield* waitForExit(running.success.pid);
+});
 const start = Effect.fnUntraced(function* (config: DaemonOptions) {
   const fiber = yield* Effect.forkScoped(daemon(config));
   yield* ready(config.dataDir);
@@ -172,7 +194,7 @@ describe("daemon lifecycle and protocol", () => {
             { stdout: "ignore", stderr: "inherit", forceKillAfter: "2 seconds" },
           ),
         );
-        yield* ready(dataDir).pipe(Effect.timeout("3 seconds"));
+        yield* childReady(dataDir);
         yield* fs.remove(join(dataDir, "foreman.sock"));
         yield* fs.writeFileString(
           join(dataDir, "daemon.lock"),
@@ -350,7 +372,7 @@ describe("daemon lifecycle and protocol", () => {
             forceKillAfter: "2 seconds",
           }),
         );
-        yield* ready(dataDir).pipe(Effect.timeout("3 seconds"));
+        yield* childReady(dataDir);
         const codex = { codexBin: "old-bin", codexHome: "old-home", [setting]: "new-value" };
         const replacement = host([
           bun,
@@ -362,14 +384,9 @@ describe("daemon lifecycle and protocol", () => {
           codex.codexHome,
         ]);
         yield* Effect.addFinalizer(() =>
-          Effect.gen(function* () {
-            const running = yield* ping(dataDir).pipe(Effect.result);
-            yield* fs.writeFileString(join(dataDir, "idle"), "");
-            yield* shutdown(dataDir);
-            // A detached daemon can still hold its working directory until the process exits.
-            if (running._tag === "Success" && running.success._tag === "Pong")
-              yield* waitForExit(running.success.pid);
-          }).pipe(Effect.orDie, Effect.provide(replacement)),
+          fs
+            .writeFileString(join(dataDir, "idle"), "")
+            .pipe(Effect.andThen(stopDaemon(dataDir)), Effect.orDie, Effect.provide(replacement)),
         );
         let notices = 0;
         const request = call(
@@ -396,7 +413,7 @@ describe("daemon lifecycle and protocol", () => {
         assert.strictEqual(idle.codexHome, codex.codexHome);
         assert.strictEqual(notices, 1);
         yield* waitForExit(busy.pid);
-      }).pipe(Effect.timeout("10 seconds"), Effect.provide(platform)),
+      }).pipe(Effect.timeout("20 seconds"), Effect.provide(platform)),
   );
 
   // Unlinks a directory while it is a process working directory.
@@ -455,7 +472,7 @@ describe("daemon lifecycle and protocol", () => {
       ]);
       const codex = { codexBin: join(dataDir, "codex"), codexHome: join(dataDir, "codex-home") };
       const logFile = join(dataDir, "caller-logs/shared.jsonl");
-      yield* Effect.addFinalizer(() => shutdown(dataDir).pipe(Effect.asVoid, Effect.orDie));
+      yield* Effect.addFinalizer(() => stopDaemon(dataDir).pipe(Effect.orDie));
       const result = yield* call({ _tag: "Ping" }, { dataDir, ...codex, logFile }).pipe(
         Effect.provide(executable),
       );
@@ -509,7 +526,9 @@ describe("daemon lifecycle and protocol", () => {
           }),
         );
         // Observe readiness without the upgrading client, including the legacy wire format.
-        while (!(yield* fs.exists(join(dataDir, "ready")))) yield* Effect.yieldNow;
+        yield* Effect.gen(function* () {
+          while (!(yield* fs.exists(join(dataDir, "ready")))) yield* Effect.sleep(20);
+        }).pipe(Effect.timeout(CHILD_START));
         let notices = 0;
         const paused = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
@@ -563,12 +582,7 @@ describe("daemon lifecycle and protocol", () => {
         yield* Effect.addFinalizer(() =>
           fs
             .writeFileString(join(dataDir, "idle"), "")
-            .pipe(
-              Effect.andThen(shutdown(dataDir)),
-              Effect.asVoid,
-              Effect.orDie,
-              Effect.provide(client),
-            ),
+            .pipe(Effect.andThen(stopDaemon(dataDir)), Effect.orDie, Effect.provide(client)),
         );
         const first = yield* Effect.forkChild(
           call({ _tag: "Status", cwd: "/tmp" }, callOptions).pipe(Effect.provide(client)),
@@ -617,7 +631,7 @@ describe("daemon lifecycle and protocol", () => {
           if (replaced._tag === "Pong") assert.notStrictEqual(replaced.pid, result.pid);
           yield* waitForExit(result.pid);
         } else assert.strictEqual(notices, 0);
-      }).pipe(Effect.timeout("10 seconds"), Effect.provide(platform)),
+      }).pipe(Effect.timeout("20 seconds"), Effect.provide(platform)),
     );
   }
 
@@ -633,7 +647,7 @@ describe("daemon lifecycle and protocol", () => {
           { stdout: "ignore", stderr: "inherit", forceKillAfter: "2 seconds" },
         ),
       );
-      yield* ready(dataDir).pipe(Effect.timeout("3 seconds"));
+      yield* childReady(dataDir);
       const result = yield* Effect.promise(() =>
         runCli(["daemon", "stop"], {
           home: dataDir,
