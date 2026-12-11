@@ -12,7 +12,9 @@ const child = spawn(
   { detached: true, stdio: "ignore" },
 );
 child.unref();
-const deadline = Date.now() + 5000;
+// A cold start of the fixture on a loaded Windows runner has taken over 4 seconds. Allow what the
+// real client allows a launch.
+const deadline = Date.now() + 10_000;
 const poll = setInterval(() => {
   if (existsSync(`${dataDir}/ready`)) {
     clearInterval(poll);
@@ -20,6 +22,6 @@ const poll = setInterval(() => {
   } else if (Date.now() > deadline) {
     clearInterval(poll);
     child.kill("SIGKILL");
-    throw new Error(`fixture in ${dataDir} was not ready within 5 seconds`);
+    throw new Error(`fixture in ${dataDir} was not ready within 10 seconds`);
   }
 }, 20);
