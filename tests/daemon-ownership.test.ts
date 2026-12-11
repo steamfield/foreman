@@ -17,6 +17,7 @@ import { RunName } from "../src/schemas/daemon";
 import { Host } from "../src/services/host";
 import { successfulTurn } from "./fixtures/fake-app-server/scenarios";
 import {
+  bunExecutable,
   claimFixtureEndpoint,
   daemonEndpoint,
   fixtureExecutable,
@@ -61,7 +62,60 @@ const ready = Effect.fnUntraced(function* (dataDir: string) {
     yield* Effect.yieldNow;
 });
 
+const contender = fileURLToPath(new URL("./fixtures/daemon/contend-lock.ts", import.meta.url));
+/** Polls the live clock until the check passes. */
+const until = (check: Effect.Effect<boolean, unknown>) =>
+  Effect.gen(function* () {
+    while (!(yield* check)) yield* Effect.sleep(20);
+  });
+
 describe("daemon ownership regressions", () => {
+  // With BEGIN EXCLUSIVE, daemons starting together could each refuse the other's escalation past
+  // SHARED, so neither owned the home and both clients timed out waiting for a server.
+  it.live("exactly one of several processes taking the lock at once owns it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const gate = yield* temp;
+      // Several independent races per run, since one race only sometimes interleaves badly.
+      const homes = yield* Effect.all(Array.from({ length: 5 }, () => temp));
+      for (const home of homes)
+        for (let index = 0; index < 3; index++)
+          yield* spawner.spawn(
+            ChildProcess.make(bunExecutable(), [contender, home, gate], {
+              stdout: "ignore",
+              stderr: "inherit",
+              forceKillAfter: "1 second",
+            }),
+          );
+      // Release them together once every Bun process has started.
+      yield* until(
+        fs
+          .readDirectory(gate)
+          .pipe(
+            Effect.map(
+              (names) =>
+                names.filter((name) => name.startsWith("ready-")).length === homes.length * 3,
+            ),
+          ),
+      ).pipe(Effect.timeout("20 seconds"));
+      // Rename into place, so no contender reads a half-written go file.
+      yield* fs.writeFileString(join(gate, "go.tmp"), String(Date.now() + 100));
+      yield* fs.rename(join(gate, "go.tmp"), join(gate, "go"));
+      const results = (home: string) =>
+        fs.readFileString(join(home, "results")).pipe(
+          Effect.map((text) => text.trim().split("\n").sort()),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+        );
+      for (const home of homes) {
+        yield* until(results(home).pipe(Effect.map((lines) => lines.length === 3))).pipe(
+          Effect.timeout("5 seconds"),
+        );
+        assert.deepStrictEqual(yield* results(home), ["lost", "lost", "won"]);
+      }
+    }).pipe(Effect.provide(platform)),
+  );
+
   it.effect("bounds shutdown connection acquisition before sending a request", () =>
     Effect.gen(function* () {
       const dataDir = yield* temp;
