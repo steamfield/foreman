@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeServices, NodeSocket, NodeSocketServer } from "@effect/platform-node";
@@ -54,11 +56,55 @@ const host = (executable: ReadonlyArray<string> = [process.execPath]) =>
     executable,
   });
 const platform = Layer.mergeAll(NodeServices.layer, sockets, host());
+// DIAGNOSTIC (temporary, not for main): on Windows, when removing a test's temp directory fails,
+// print which processes could be holding it, then time how long removal takes to succeed.
+const describeHolders = (directory: string) => {
+  const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${directory.replaceAll("'", "''")}*' -or $_.Name -in 'bun.exe','node.exe','cmd.exe','conhost.exe','codex.exe' } | Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | Format-List | Out-String -Width 400`;
+  try {
+    return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
+  } catch (error) {
+    return `process listing failed: ${String(error)}`;
+  }
+};
+const removeTemp = (directory: string) =>
+  Effect.sync(() => {
+    try {
+      rmSync(directory, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (process.platform !== "win32") throw error;
+      const started = Date.now();
+      const report = [`[ebusy-diag] ${directory}: ${String(error)}`, describeHolders(directory)];
+      let removedAfter: number | undefined;
+      while (Date.now() - started < 10_000) {
+        try {
+          rmSync(directory, { recursive: true, force: true });
+          removedAfter = Date.now() - started;
+          break;
+        } catch {
+          const wait = Date.now() + 100;
+          while (Date.now() < wait) {
+            // Busy-wait: this runs in a finalizer and only on the failure path.
+          }
+        }
+      }
+      report.push(
+        removedAfter === undefined
+          ? "[ebusy-diag] still not removable after 10 s"
+          : `[ebusy-diag] removed after ${removedAfter} ms of retries`,
+      );
+      if (removedAfter === undefined) report.push(describeHolders(directory));
+      console.error(report.join("\n"));
+      throw error;
+    }
+  });
 const temp = Effect.fnUntraced(function* () {
-  return yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+  const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectory({
     directory: testTempRoot(),
     prefix: "fm-",
   });
+  yield* Effect.addFinalizer(() => removeTemp(directory).pipe(Effect.orDie));
+  return directory;
 });
 const options = (dataDir: string, extra: Partial<DaemonOptions> = {}): DaemonOptions => ({
   dataDir,
