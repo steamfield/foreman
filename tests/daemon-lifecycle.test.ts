@@ -59,7 +59,7 @@ const platform = Layer.mergeAll(NodeServices.layer, sockets, host());
 // DIAGNOSTIC (temporary, not for main): on Windows, when removing a test's temp directory fails,
 // print which processes could be holding it, then time how long removal takes to succeed.
 const describeHolders = (directory: string) => {
-  const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${directory.replaceAll("'", "''")}*' -or $_.Name -in 'bun.exe','node.exe','cmd.exe','conhost.exe','codex.exe' } | Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | Format-List | Out-String -Width 400`;
+  const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${directory.replaceAll("'", "''")}*' -or $_.Name -in 'bun.exe','node.exe','cmd.exe','codex.exe','MsMpEng.exe','SearchIndexer.exe','SearchProtocolHost.exe' } | Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | Format-List | Out-String -Width 400`;
   try {
     return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" });
   } catch (error) {
@@ -152,8 +152,13 @@ const childReady = Effect.fnUntraced(function* (dataDir: string) {
 const stopDaemon = Effect.fnUntraced(function* (dataDir: string) {
   const running = yield* ping(dataDir).pipe(Effect.result);
   yield* shutdown(dataDir);
-  if (running._tag === "Success" && running.success._tag === "Pong")
+  if (running._tag === "Success" && running.success._tag === "Pong") {
     yield* waitForExit(running.success.pid);
+    console.error(`[ebusy-diag] stopDaemon waited for pid ${running.success.pid} in ${dataDir}`);
+  } else
+    console.error(
+      `[ebusy-diag] stopDaemon found no daemon in ${dataDir}: ${JSON.stringify(running)}`,
+    );
 });
 const start = Effect.fnUntraced(function* (config: DaemonOptions) {
   const fiber = yield* Effect.forkScoped(daemon(config));

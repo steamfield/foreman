@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3, 4, 5, 6]
+        attempt: [1, 2, 3]
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -35,5 +35,5 @@ jobs:
       - name: full suite, twice
         run: |
           for i in 1 2; do bun run test > "suite-$i.log" 2>&1 || echo "suite run $i failed"; done
-          grep -h -A60 "ebusy-diag" suite-*.log || echo "no EBUSY diagnostics this attempt"
+          for f in suite-*.log; do awk '/ebusy-diag\] C:/{p=1} p{print} /ebusy-diag\] (removed|still)/{p=0}' "$f"; grep -h "stopDaemon" "$f"; done
           grep -h -E "Test Files|Tests  |× " suite-*.log
