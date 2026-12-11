@@ -5749,7 +5749,8 @@ child.on("exit", code => process.exit(code ?? 1));
                 expect(outcome).toContain(`${kind.padEnd(12)}unit`);
                 if (command === "answer") {
                   expect(outcome).toContain("q2 (question): Next decision?");
-                  expect(outcome).not.toContain("q1");
+                  // A whole token: the random temp-dir name in the output can contain "q1".
+                  expect(outcome).not.toMatch(/\bq1\b/);
                 } else expect(outcome).toMatch(/turn: +2 \(followup\)/);
               }
             }).pipe(Effect.provide(platform)),
