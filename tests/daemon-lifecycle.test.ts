@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeServices, NodeSocket, NodeSocketServer } from "@effect/platform-node";
@@ -54,11 +55,22 @@ const host = (executable: ReadonlyArray<string> = [process.execPath]) =>
     executable,
   });
 const platform = Layer.mergeAll(NodeServices.layer, sockets, host());
+// Tests here launch real daemons that write into the temp directory. On Windows a file a process
+// just wrote can stay open for a few seconds after that process exits (CI measured up to 6.4 s,
+// with the daemon confirmed gone and no process holding the directory), so removal retries the
+// way Node documents for EBUSY and EPERM there. Each test that starts a daemon still waits for its
+// process to exit before cleanup, so a retry cannot hide a leaked daemon.
 const temp = Effect.fnUntraced(function* () {
-  return yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+  const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectory({
     directory: testTempRoot(),
     prefix: "fm-",
   });
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(() =>
+      rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
+    ),
+  );
+  return directory;
 });
 const options = (dataDir: string, extra: Partial<DaemonOptions> = {}): DaemonOptions => ({
   dataDir,
