@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, type PlatformError, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner, CommandLine } from "effect/process";
 import { PermissionDenied, WorktreeInvalid } from "../errors";
 
@@ -31,16 +31,36 @@ const captureTail = Effect.fnUntraced(function* <E, R>(
   return { text: new TextDecoder().decode(tail), truncated };
 });
 
-/** Drain both pipes while waiting; the scope owns cancellation and process cleanup. */
-export const commandResult = Effect.fnUntraced(function* (
-  command: ChildProcess.StandardCommand,
-  options: CaptureOptions = {},
+/** Collects every separator-terminated record, plus a final unterminated one, without a size cap. */
+const collectRecords = Effect.fnUntraced(function* <E, R>(
+  stream: Stream.Stream<Uint8Array, E, R>,
+  separator: "\n" | "\0",
 ) {
-  const limit = options.maxOutputBytes ?? commandOutputLimit;
-  if (!Number.isSafeInteger(limit) || limit <= 0)
-    return yield* new WorktreeInvalid({
-      detail: "Command output limit must be a positive integer.",
-    });
+  // Git emits raw path bytes. A leading U+FEFF belongs to the first file name.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const records: string[] = [];
+  let partial = "";
+  const append = (text: string) => {
+    const parts = (partial + text).split(separator);
+    partial = parts.pop() ?? "";
+    for (const part of parts) records.push(part);
+  };
+  yield* Stream.runForEach(stream, (chunk) =>
+    Effect.sync(() => append(decoder.decode(chunk, { stream: true }))),
+  );
+  append(decoder.decode());
+  if (partial !== "") records.push(partial);
+  return records;
+});
+
+/** Drain both pipes while waiting; the scope owns cancellation and process cleanup. */
+const runCommand = Effect.fnUntraced(function* <A>(
+  command: ChildProcess.StandardCommand,
+  readStdout: (
+    stdout: ChildProcessSpawner.ChildProcessHandle["stdout"],
+  ) => Effect.Effect<A, PlatformError.PlatformError>,
+  stderrLimit: number,
+) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -53,32 +73,13 @@ export const commandResult = Effect.fnUntraced(function* (
         }),
       );
       const [stdout, stderr, code] = yield* Effect.all(
-        [captureTail(handle.stdout, limit), captureTail(handle.stderr, limit), handle.exitCode],
+        [readStdout(handle.stdout), captureTail(handle.stderr, stderrLimit), handle.exitCode],
         { concurrency: "unbounded" },
       );
-      const overflowNote =
-        stdout.truncated || stderr.truncated
-          ? `Command output exceeded ${limit} bytes per stream; only the tail was retained.`
-          : undefined;
-      if (overflowNote && options.output !== "tail")
-        return yield* new WorktreeInvalid({
-          detail: `${CommandLine.display([command.command, ...command.args])} exited ${code}${command.options.cwd ? ` in ${command.options.cwd}` : ""}: ${overflowNote}\n${diagnosticTail(stdout.text)}\n${diagnosticTail(stderr.text)}\nInspect the command and reduce its output before retrying.`,
-        });
-      return {
-        stdout: stdout.text,
-        stderr: stderr.text,
-        code,
-        ...(overflowNote
-          ? {
-              truncated: { stdout: stdout.truncated, stderr: stderr.truncated },
-              overflowNote,
-            }
-          : {}),
-      };
+      return { stdout, stderr, code };
     }),
   ).pipe(
     Effect.mapError((error) => {
-      if (error instanceof WorktreeInvalid) return error;
       const subject = `${CommandLine.display([command.command, ...command.args])}${command.options.cwd ? ` in ${command.options.cwd}` : ""}`;
       const reason = `${error.reason.method} (${error.reason._tag})${"pathOrDescriptor" in error.reason ? `: ${error.reason.pathOrDescriptor}` : ""}`;
       return error.reason._tag === "PermissionDenied"
@@ -90,4 +91,56 @@ export const commandResult = Effect.fnUntraced(function* (
           });
     }),
   );
+});
+
+/** Runs a command to completion with bounded output, failing on overflow unless a tail is enough. */
+export const commandResult = Effect.fnUntraced(function* (
+  command: ChildProcess.StandardCommand,
+  options: CaptureOptions = {},
+) {
+  const limit = options.maxOutputBytes ?? commandOutputLimit;
+  if (!Number.isSafeInteger(limit) || limit <= 0)
+    return yield* new WorktreeInvalid({
+      detail: "Command output limit must be a positive integer.",
+    });
+  const { stdout, stderr, code } = yield* runCommand(
+    command,
+    (stream) => captureTail(stream, limit),
+    limit,
+  );
+  const overflowNote =
+    stdout.truncated || stderr.truncated
+      ? `Command output exceeded ${limit} bytes per stream; only the tail was retained.`
+      : undefined;
+  if (overflowNote && options.output !== "tail")
+    return yield* new WorktreeInvalid({
+      detail: `${CommandLine.display([command.command, ...command.args])} exited ${code}${command.options.cwd ? ` in ${command.options.cwd}` : ""}: ${overflowNote}\n${diagnosticTail(stdout.text)}\n${diagnosticTail(stderr.text)}\nInspect the command and reduce its output before retrying.`,
+    });
+  return {
+    stdout: stdout.text,
+    stderr: stderr.text,
+    code,
+    ...(overflowNote
+      ? {
+          truncated: { stdout: stdout.truncated, stderr: stderr.truncated },
+          overflowNote,
+        }
+      : {}),
+  };
+});
+
+/**
+ * Runs a listing command and returns every stdout record, however large the listing is. Stderr
+ * keeps only its tail. Callers check `code`: a nonzero exit is not a failure here.
+ */
+export const commandRecords = Effect.fnUntraced(function* (
+  command: ChildProcess.StandardCommand,
+  separator: "\n" | "\0",
+) {
+  const { stdout, stderr, code } = yield* runCommand(
+    command,
+    (stream) => collectRecords(stream, separator),
+    commandOutputLimit,
+  );
+  return { records: stdout, stderr: stderr.text, code };
 });

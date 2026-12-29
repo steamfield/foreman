@@ -28,7 +28,7 @@ Test cases: Git excludes ignored files, honors negation and keeps tracked writes
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | src/core/runs/worktree.ts, src/core/runs/digest.ts, src/core/process.ts, tests/worktree-regressions.test.ts | src/supervisor/registry.ts | tests/run-worktree.test.ts, tests/process.test.ts | opus | running | t3/worktree-digest-truncation | Accurate bounded digest |
+| a | M | src/core/runs/worktree.ts, src/core/runs/digest.ts, src/core/process.ts, tests/worktree-regressions.test.ts | src/supervisor/registry.ts | tests/run-worktree.test.ts, tests/process.test.ts | opus | merged | t3/worktree-digest-truncation | Accurate bounded digest |
 | b | S | src/schemas/acp.ts, src/providers/agy/events.ts, tests/providers/agy-regressions.test.ts | src/providers/output-tail.ts | tests/providers/agy-updates.test.ts | opus | merged | t3/agy-tool-output-tail | All captured shapes decode |
 
 #### Lane a brief
