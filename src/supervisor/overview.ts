@@ -64,7 +64,8 @@ export function projectRun(run: Run, repo: string, now: number): RunView {
     retrying:
       run.retrying === null ? null : { ...run.retrying, at: DateTime.makeUnsafe(run.retrying.at) },
     hooksBlocked: run.hooksBlocked,
-    outsideMayChange: run.worktree?.outsideMayChange?.length ?? null,
+    outsideMayChange:
+      digest.worktreeTotals?.outsideMayChange ?? digest.outsideMayChange?.length ?? null,
     quiet: quiet(record.state, run.openItem, run.lastActivityAt, now),
     lastActivityAt: run.lastActivityAt === null ? null : DateTime.makeUnsafe(run.lastActivityAt),
     subagents: [...run.subagents.values()].map((agent) => ({

@@ -29,7 +29,7 @@ it("keeps a read completion when agy returns the file as text", () => {
 });
 
 it.each([
-  { rawOutput: "x".repeat(2048) + "done", outputTail: "x".repeat(2044) + "done", exitCode: null },
+  { rawOutput: `${"x".repeat(2048)}done`, outputTail: `${"x".repeat(2044)}done`, exitCode: null },
   { rawOutput: { output: "done", exit_code: 0 }, outputTail: "done", exitCode: 0 },
 ])(
   "keeps command output and available exit codes (case %#)",

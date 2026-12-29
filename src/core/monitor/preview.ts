@@ -70,6 +70,7 @@ export function previewView(state: State, row: RowView | undefined): PreviewView
   const detail = data(feed);
   const paths = detail?.digest.filesWritten ?? [];
   const outside = detail?.digest.outsideMayChange;
+  const totals = detail?.digest.worktreeTotals;
   const said = state.preview.commentary;
   let lastSaid: string | null = null;
   if (said?.event._tag === "AgentMessage")
@@ -85,8 +86,10 @@ export function previewView(state: State, row: RowView | undefined): PreviewView
     files: paths
       .slice(0, 3)
       .map((path) => ({ path: clean(path), outside: outside?.includes(path) ?? false })),
-    moreFiles: Math.max(0, paths.length - 3),
-    outsideCount: detail ? (outside?.length ?? null) : selectedOutside(state, row.name),
+    moreFiles: Math.max(0, (totals?.filesWritten ?? paths.length) - 3),
+    outsideCount: detail
+      ? (totals?.outsideMayChange ?? outside?.length ?? null)
+      : selectedOutside(state, row.name),
   };
 }
 

@@ -18,11 +18,14 @@ import type { DetailLine, State, Tone } from "./model-types";
 /** Formats the run's command, file and token digest. */
 export function digestFacts(data: Detail): string[] {
   const digest = data.digest;
+  const totals = digest.worktreeTotals;
   // The worktree fields stay null until a turn ends or status refreshes them.
   const files = [
-    digest.filesWritten && `${digest.filesWritten.length} written`,
-    digest.outsideMayChange && `${digest.outsideMayChange.length} outside May change`,
-    digest.newInGitStatus && `${digest.newInGitStatus.length} new in git status`,
+    digest.filesWritten && `${totals?.filesWritten ?? digest.filesWritten.length} written`,
+    digest.outsideMayChange &&
+      `${totals?.outsideMayChange ?? digest.outsideMayChange.length} outside May change`,
+    digest.newInGitStatus &&
+      `${totals?.newInGitStatus ?? digest.newInGitStatus.length} new in git status`,
   ].filter((part) => part !== null);
   const tokens = digest.tokens;
   return [

@@ -22,13 +22,14 @@ Digest gains optional worktreeTotals with filesWritten, newInGitStatus and nulla
 
 ### Phase 1: Report writes and agy completions accurately
 
+Scaffold: 1a992ae
 Demo: run status and wait with 10,000 ignored then visible trace paths and replay the recorded agy messages.
 Test cases: Git excludes ignored files, honors negation and keeps tracked writes matching ignore patterns. Oversized porcelain output keeps complete rows, counts omissions and leaves strict callers strict. Existing tests cover symlinks, vanished paths and real Git errors. ACP string read completion, string command output, structured output, usage, malformed tool and message diagnostics.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | src/core/runs/worktree.ts, src/core/runs/digest.ts, src/core/process.ts, tests/worktree-regressions.test.ts | src/supervisor/registry.ts | tests/run-worktree.test.ts, tests/process.test.ts | opus | pending | | Accurate bounded digest |
-| b | S | src/schemas/acp.ts, src/providers/agy/events.ts, tests/providers/agy-regressions.test.ts | src/providers/output-tail.ts | tests/providers/agy-updates.test.ts | opus | pending | | All captured shapes decode |
+| a | M | src/core/runs/worktree.ts, src/core/runs/digest.ts, src/core/process.ts, tests/worktree-regressions.test.ts | src/supervisor/registry.ts | tests/run-worktree.test.ts, tests/process.test.ts | opus | running | t3/worktree-digest-truncation | Accurate bounded digest |
+| b | S | src/schemas/acp.ts, src/providers/agy/events.ts, tests/providers/agy-regressions.test.ts | src/providers/output-tail.ts | tests/providers/agy-updates.test.ts | opus | running | t3/agy-tool-output-tail | All captured shapes decode |
 
 #### Lane a brief
 

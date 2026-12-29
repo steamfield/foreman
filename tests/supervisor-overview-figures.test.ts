@@ -60,6 +60,20 @@ it.effect("counts three finished commands and one failure, excluding an open com
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("reports the full out-of-scope count when the path list is truncated", () =>
+  Effect.gen(function* () {
+    const { run } = yield* fixture();
+    const worktree = {
+      filesWritten: [],
+      newInGitStatus: [],
+      outsideMayChange: ["one"],
+      worktreeTotals: { filesWritten: 0, outsideMayChange: 9500, newInGitStatus: 0 },
+    };
+    run.worktree = worktree;
+    expect(projectRun(run, "repo", 0).outsideMayChange).toBe(9500);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("counts distinct FileChange paths across repeated writes", () =>
   Effect.gen(function* () {
     const { registry, run } = yield* fixture();

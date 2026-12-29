@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { digestFacts } from "../src/core/monitor/detail-facts";
 import type { DetailFeed } from "../src/core/monitor/detail-feed";
 import type { MonitorFeed } from "../src/core/monitor/feed";
 import { initialState, reduce, view } from "../src/core/monitor/model";
@@ -246,6 +247,27 @@ describe("monitor pinned attention", () => {
 });
 
 describe("monitor selected preview", () => {
+  it("shows full counts when the digest contains only a preview of each list", () => {
+    const data = detail(run());
+    const truncated = {
+      ...data,
+      digest: {
+        ...data.digest,
+        filesWritten: ["a", "b", "c", "d"],
+        outsideMayChange: ["b"],
+        newInGitStatus: ["?? b"],
+        worktreeTotals: { filesWritten: 12000, outsideMayChange: 8200, newInGitStatus: 10500 },
+      },
+    };
+    expect(view(preview(truncated)).preview).toMatchObject({
+      moreFiles: 11997,
+      outsideCount: 8200,
+    });
+    expect(digestFacts(truncated)).toContain(
+      "files  12000 written · 8200 outside May change · 10500 new in git status",
+    );
+  });
+
   it("tracks selection, ignores other feeds and resets the feed when selection changes", () => {
     const first = run("first"),
       second = run("second");
