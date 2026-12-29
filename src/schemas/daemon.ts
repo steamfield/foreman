@@ -275,6 +275,14 @@ export const Digest = Schema.Struct({
   filesWritten: Schema.NullOr(Schema.Array(Schema.String)),
   outsideMayChange: Schema.NullOr(Schema.Array(Schema.String)),
   newInGitStatus: Schema.NullOr(Schema.Array(Schema.String)),
+  // Present when at least one list is truncated. All counts include the omitted entries.
+  worktreeTotals: Schema.optionalKey(
+    Schema.Struct({
+      filesWritten: Schema.Int,
+      outsideMayChange: Schema.NullOr(Schema.Int),
+      newInGitStatus: Schema.Int,
+    }),
+  ),
   tokens: Schema.NullOr(TokenTotals),
   failure: Schema.NullOr(
     Schema.Struct({
