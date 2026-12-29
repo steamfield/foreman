@@ -92,13 +92,13 @@ function applyUpdate(
 ): Applied {
   const kind = update.sessionUpdate;
   if (kind === "tool_call" || kind === "tool_call_update") {
-    if (!Schema.is(Acp.ToolCall)(update)) return invalid(turn, state);
+    if (!Schema.is(Acp.ToolCall)(update)) return invalid(kind, turn, state);
     return kind === "tool_call"
       ? toolCallStarted(update, turn, state)
       : toolCallUpdated(update, turn, state);
   }
   if (kind === "agent_message_chunk") {
-    if (!Schema.is(Acp.MessageChunk)(update)) return invalid(turn, state);
+    if (!Schema.is(Acp.MessageChunk)(update)) return invalid(kind, turn, state);
     const text = update.content.text ?? "";
     return { state: { ...state, turn: appendMessage(state.turn, text) }, events: [activity(turn)] };
   }
@@ -111,11 +111,12 @@ function applyUpdate(
 
 const activity = (turn: TurnId): ProviderEvent => ({ _tag: "Activity", turn });
 
-function invalid(turn: TurnId, state: AgySessionState): Applied {
-  return {
-    state,
-    events: [{ _tag: "DecodeIssue", turn, method: Acp.Method.update, issue: "invalid" }],
-  };
+/** The update kinds whose bodies foreman decodes, so a decode issue can only name one of these. */
+type DecodedKind = "tool_call" | "tool_call_update" | "agent_message_chunk";
+
+function invalid(kind: DecodedKind, turn: TurnId, state: AgySessionState): Applied {
+  const method = `${Acp.Method.update}:${kind}`;
+  return { state, events: [{ _tag: "DecodeIssue", turn, method, issue: "invalid" }] };
 }
 
 /** Merges what this update says about a tool call over what earlier ones said. */
@@ -181,13 +182,14 @@ function summarize(call: Acp.ToolCall, info: ToolCallInfo): ItemSummary {
   const id = call.toolCallId;
   const status = call.status ?? "completed";
   if (info.kind === "execute") {
+    const result = typeof call.rawOutput === "string" ? { output: call.rawOutput } : call.rawOutput;
     return {
       kind: "command",
       id,
       command: info.command ?? "",
       status,
-      exitCode: call.rawOutput?.exit_code ?? null,
-      outputTail: outputTail(call.rawOutput?.output ?? null),
+      exitCode: result?.exit_code ?? null,
+      outputTail: outputTail(result?.output ?? null),
     };
   }
   if (FILE_KINDS.has(info.kind) && status === "completed") {

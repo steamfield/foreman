@@ -4,8 +4,14 @@ import { symlink } from "node:fs/promises";
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, PlatformError, Schema } from "effect";
+import { buildDigest, renderDigest } from "../src/core/runs/digest";
 import { createRun } from "../src/core/runs/store";
-import { allowedPaths, computeWorktreeFields, gitStatusCommand } from "../src/core/runs/worktree";
+import {
+  allowedPaths,
+  computeWorktreeFields,
+  gitStatusCommand,
+  readGitStatus,
+} from "../src/core/runs/worktree";
 import { RunRecord } from "../src/schemas/daemon";
 
 const record = Schema.decodeUnknownSync(Schema.fromJsonString(RunRecord))(
@@ -40,6 +46,69 @@ const setup = Effect.fnUntraced(function* (contract: string) {
   yield* fs.utimes(path.join(worktree, "dirty.txt"), new Date(0), new Date(0));
   return { fs, path, root, main, worktree, runDir };
 });
+
+it.effect("honors Git ignore rules while keeping tracked writes and re-included files", () =>
+  Effect.gen(function* () {
+    const { fs, path, worktree, runDir } = yield* setup("no scope\n");
+    yield* fs.writeFileString(path.join(worktree, ".gitignore"), "tracked.txt\ntest-results/\n");
+    for (const dir of ["test-results", "nested"]) yield* fs.makeDirectory(path.join(worktree, dir));
+    yield* fs.writeFileString(
+      path.join(worktree, "nested", ".gitignore"),
+      "*.trace\n!keep.trace\n",
+    );
+    for (const file of [
+      "tracked.txt",
+      "test-results/a.trace",
+      "nested/a b.trace",
+      "nested/keep.trace",
+    ])
+      yield* fs.writeFileString(path.join(worktree, file), "written");
+    expect(yield* computeWorktreeFields(worktree, runDir)).toEqual({
+      filesWritten: [".gitignore", "nested/.gitignore", "nested/keep.trace", "tracked.txt"],
+      newInGitStatus: [
+        " M .gitignore",
+        " M tracked.txt",
+        "?? nested/.gitignore",
+        "?? nested/keep.trace",
+      ],
+      outsideMayChange: null,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports complete entries and counts omissions when Git status exceeds one MiB", () =>
+  Effect.gen(function* () {
+    const { worktree, runDir } = yield* setup("no scope\n");
+    const blob = execFileSync("git", ["-C", worktree, "rev-parse", "HEAD:tracked.txt"], {
+      encoding: "utf8",
+    }).trim();
+    // Index-only additions produce real AD rows without writing thousands of files to disk.
+    const names = Array.from(
+      { length: 8000 },
+      (_, i) => `trace-${String(i).padStart(5, "0")}-${"x".repeat(125)}`,
+    );
+    execFileSync("git", ["-C", worktree, "update-index", "--index-info"], {
+      input: names.map((name) => `100644 ${blob}\t${name}\n`).join(""),
+    });
+    const complete = yield* readGitStatus(worktree);
+    expect(complete).toEqual([" M dirty.txt", ...names.map((name) => `AD ${name}`)]);
+    expect(complete.join("\n").length).toBeGreaterThan(1048576);
+    const fields = yield* computeWorktreeFields(worktree, runDir);
+    const digest = buildDigest(record, [], [], runDir, Date.now(), fields);
+    const rows = digest.newInGitStatus ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(names.length);
+    const expected = new Set(names.map((name) => `AD ${name}`));
+    expect(rows.filter((row) => !expected.delete(row))).toEqual([]);
+    expect(digest.warnings).toEqual([expect.stringContaining(String(names.length - rows.length))]);
+    expect(digest.worktreeTotals).toEqual({
+      filesWritten: 0,
+      newInGitStatus: 8000,
+      outsideMayChange: null,
+    });
+    expect(renderDigest(digest)).toContain("… 7950 more");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect(
   "reports tracked and shell writes, individual untracked files, baseline differences and rename targets",

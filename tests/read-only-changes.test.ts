@@ -9,6 +9,7 @@ import type { RunRecord } from "../src/schemas/daemon";
 import {
   changedSince,
   checksReadOnly,
+  hashFiles,
   readSnapshot,
   snapshotOf,
   statusPath,
@@ -107,6 +108,27 @@ describe("the snapshot diff", () => {
   });
 });
 
+it.live("keeps every hash in a read-only snapshot listing larger than one MiB", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    yield* fs.writeFileString(`${cwd}/first`, "one");
+    yield* fs.writeFileString(`${cwd}/last`, "two");
+    const hash = (name: string) =>
+      commandResult(ChildProcess.make("git", ["hash-object", name], { cwd }));
+    const first = (yield* hash("first")).stdout.trim();
+    const last = (yield* hash("last")).stdout.trim();
+    // Git emits a hash for every input line, so two files suffice for a large snapshot.
+    const hashes = yield* hashFiles(cwd, [...Array<string>(26000).fill("first"), "last"]);
+    expect(hashes).toEqual(
+      new Map([
+        ["first", first],
+        ["last", last],
+      ]),
+    );
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.live(
   "snapshots of a real worktree catch a new file, a rewrite and a deletion",
   () =>
@@ -134,7 +156,9 @@ it.live(
         "base",
       );
       yield* fs.writeFileString(join(repo, "kept.txt"), "two\n");
+      yield* fs.writeFileString(join(repo, "\uFEFFreport.txt"), "before");
       const before = yield* readSnapshot(repo);
+      yield* fs.writeFileString(join(repo, "\uFEFFreport.txt"), "after");
       yield* fs.writeFileString(join(repo, "kept.txt"), "three\n");
       yield* fs.writeFileString(`${repo}/new file.txt`, "new\n");
       yield* fs.remove(join(repo, "gone.txt"));
@@ -142,6 +166,7 @@ it.live(
         "gone.txt",
         "kept.txt",
         "new file.txt",
+        "\uFEFFreport.txt",
       ]);
       expect(changedSince(before, before)).toEqual([]);
     }).pipe(Effect.provide(platform), Effect.scoped),
@@ -174,6 +199,20 @@ it.live.skipIf(process.platform === "win32")(
 );
 
 const leak = "read-only agy run changed files: leak.txt";
+
+it.live("limits the read-only violation warning while counting all changed paths", () =>
+  Effect.gen(function* () {
+    const paths = Array.from({ length: 52 }, (_, i) => `leak-${100 + i}.txt`);
+    const f = yield* agyFixture({
+      rules: [prompt(paths.map((name) => ({ writeFile: `{{cwd}}/${name}`, text: "changed" })))],
+    });
+    yield* f.start(false);
+    const digest = yield* f.until("failed");
+    const warning = `read-only agy run changed files: ${paths.slice(0, 50).join(", ")}, … 2 more`;
+    expect(digest.failure?.message).toBe(warning);
+    expect(digest.warnings).toContain(warning);
+  }).pipe(Effect.provide(platform)),
+);
 
 it.live(
   "a read-only agy run whose shell command writes a file fails with the changed path",

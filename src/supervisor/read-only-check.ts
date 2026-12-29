@@ -7,7 +7,7 @@
  */
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { commandResult } from "../core/process";
+import { commandRecords } from "../core/process";
 import { readGitStatus } from "../core/runs/worktree";
 import { WorktreeInvalid } from "../errors";
 import type { ProviderId } from "../providers/contract";
@@ -68,11 +68,11 @@ function unquoteGitPath(path: string): string {
     bytes.push(C_ESCAPES[escaped] ?? escaped.charCodeAt(0));
     index += 1;
   }
-  return new TextDecoder().decode(new Uint8Array(bytes));
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(bytes));
 }
 
 /** The path a `git status --porcelain` line names; the destination for a rename. */
-export const statusPath = (line: string) => unquoteGitPath(line.slice(3).replace(/.* -> /, ""));
+export const statusPath = (line: string) => unquoteGitPath(line.slice(3).replace(/^.* -> /, ""));
 
 /**
  * Pairs each changed path with its status code and content hash, so a rewrite of a file that
@@ -132,21 +132,23 @@ export function stdinPathLine(path: string): string {
  * Hashes the files `git hash-object` can read in the worktree.
  * @throws {WorktreeInvalid} When git fails.
  */
-const hashFiles = Effect.fnUntraced(function* (worktree: string, paths: readonly string[]) {
+export const hashFiles = Effect.fnUntraced(function* (worktree: string, paths: readonly string[]) {
   if (paths.length === 0) return new Map<string, string>();
   // Paths go on stdin, one per line: a large untracked tree would overflow argv (ARG_MAX).
-  const result = yield* commandResult(
+  const result = yield* commandRecords(
     ChildProcess.make("git", ["hash-object", "--stdin-paths"], {
       cwd: worktree,
       stdin: Stream.make(new TextEncoder().encode(`${paths.map(stdinPathLine).join("\n")}\n`)),
     }),
+    "\n",
   );
   if (result.code !== 0)
     return yield* new WorktreeInvalid({
       detail: `git hash-object exited ${result.code} in ${worktree}: ${result.stderr.trim()}. Inspect the worktree, then run foreman status.`,
     });
-  const hashes = result.stdout.split("\n").filter((line) => line !== "");
-  return new Map(paths.map((path, index): [string, string] => [path, hashes[index] ?? "-"]));
+  return new Map(
+    paths.map((path, index): [string, string] => [path, result.records[index] ?? "-"]),
+  );
 });
 
 /**
@@ -191,7 +193,9 @@ export const checkReadOnlyTurn = Effect.fnUntraced(function* (registry: Registry
   if (!(yield* fs.exists(run.record.worktree))) return null;
   const changed = changedSince(before, yield* readSnapshot(run.record.worktree));
   if (changed.length === 0) return null;
-  const message = `read-only ${providerOf(run.record)} run changed files: ${changed.join(", ")}`;
+  const preview = changed.slice(0, 50);
+  if (changed.length > preview.length) preview.push(`… ${changed.length - preview.length} more`);
+  const message = `read-only ${providerOf(run.record)} run changed files: ${preview.join(", ")}`;
   if (!run.record.warnings.includes(message))
     yield* registry.save(run, { warnings: [...run.record.warnings, message] });
   return { message, codexErrorInfo: null };

@@ -27,6 +27,23 @@ function failureHint(info: unknown): "transient" | "usage-limit" | null {
   return kinds.some((kind) => transientKinds.has(kind)) ? "transient" : null;
 }
 
+/** One warning per list that `worktree` reports only in part. */
+function omissionWarnings(worktree: WorktreeFields | null): string[] {
+  const totals = worktree?.worktreeTotals;
+  if (!worktree || !totals) return [];
+  const lists = [
+    ["files written", worktree.filesWritten, totals.filesWritten],
+    ["outside May change", worktree.outsideMayChange, totals.outsideMayChange],
+    ["new in git status", worktree.newInGitStatus, totals.newInGitStatus],
+  ] as const;
+  return lists.flatMap(([label, listed, total]) => {
+    const omitted = (total ?? 0) - (listed?.length ?? 0);
+    return omitted > 0
+      ? [`${label}: ${omitted} of ${total} entries omitted because the list exceeds 1 MiB`]
+      : [];
+  });
+}
+
 export function buildDigest(
   run: RunRecord,
   events: readonly RunEvent[],
@@ -93,6 +110,7 @@ export function buildDigest(
     filesWritten: worktree?.filesWritten ?? null,
     outsideMayChange: worktree?.outsideMayChange ?? null,
     newInGitStatus: worktree?.newInGitStatus ?? null,
+    ...(worktree?.worktreeTotals ? { worktreeTotals: worktree.worktreeTotals } : {}),
     tokens: run.tokens,
     failure:
       run.failure === null
@@ -102,7 +120,7 @@ export function buildDigest(
             hint: failureHint(run.failure.codexErrorInfo),
           },
     ...(interruption?._tag === "Interrupted" ? { interruptedBy: interruption.by } : {}),
-    warnings: [...new Set([...warnings, ...resumeWarnings])],
+    warnings: [...new Set([...warnings, ...resumeWarnings, ...omissionWarnings(worktree)])],
   };
 }
 
@@ -121,6 +139,7 @@ export function tokenCount(count: number): string {
 function files(
   label: string,
   value: readonly string[] | null,
+  total = value?.length ?? 0,
   absent = "(not computed)",
   gitStatus = false,
 ): string[] {
@@ -132,7 +151,7 @@ function files(
       const text = gitStatus ? `${entry.slice(0, 2).trim().padEnd(2)} ${entry.slice(3)}` : entry;
       return `  ${text}`;
     }),
-    ...(value.length > 50 ? [`  … ${value.length - 50} more`] : []),
+    ...(total > 50 ? [`  … ${total - 50} more`] : []),
   ];
 }
 
@@ -179,6 +198,7 @@ export function renderDigest(digest: Digest): string {
     digest.sandbox === "read-only"
   )
     mode = "read-only (hand-off turn)";
+  const totals = digest.worktreeTotals;
   const scopeAbsent =
     digest.filesWritten === null && digest.newInGitStatus === null
       ? "(not computed)"
@@ -215,9 +235,20 @@ export function renderDigest(digest: Digest): string {
       : `  last:    ${commandPreview(digest.commands.last.command)}  exit=${digest.commands.last.exitCode ?? "(none)"}`,
   );
   lines.push(
-    ...files("files written", digest.filesWritten),
-    ...files("outside May change", digest.outsideMayChange, scopeAbsent),
-    ...files("new in git status since start", digest.newInGitStatus, "(not computed)", true),
+    ...files("files written", digest.filesWritten, totals?.filesWritten),
+    ...files(
+      "outside May change",
+      digest.outsideMayChange,
+      totals?.outsideMayChange ?? undefined,
+      scopeAbsent,
+    ),
+    ...files(
+      "new in git status since start",
+      digest.newInGitStatus,
+      totals?.newInGitStatus,
+      "(not computed)",
+      true,
+    ),
   );
   if (digest.tokens === null) lines.push("tokens:    (none)");
   else {
