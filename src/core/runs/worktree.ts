@@ -35,7 +35,11 @@ const listing = Effect.fn("runs.listing")(function* (
 
 const sortedLines = (lines: readonly string[]) => lines.filter((line) => line !== "").sort();
 
-/** Every `git status` row, sorted and never truncated: enforcement and cleanup rely on all of them. */
+/**
+ * Every sorted Git status row, including those beyond the digest limit.
+ * @throws {PermissionDenied} When the caller cannot run Git.
+ * @throws {WorktreeInvalid} When Git fails or its output cannot be read.
+ */
 export const readGitStatus = Effect.fn("runs.readGitStatus")(function* (worktree: string) {
   return sortedLines((yield* listing(gitStatusCommand(worktree), "\n")).records);
 });
@@ -198,6 +202,9 @@ export function covers(path: string, entry: string): boolean {
 /**
  * What changed in `worktree` since the run in `runDir` started. Each list stops at 1 MiB of whole
  * entries; `worktreeTotals` then carries the full counts and is absent otherwise.
+ * @throws {PermissionDenied} When the caller cannot run Git.
+ * @throws {WorktreeInvalid} When Git fails or the start marker has no timestamp.
+ * @throws {PlatformError} When run files or the worktree cannot be read.
  */
 export const computeWorktreeFields = Effect.fn("runs.computeWorktreeFields")(function* (
   worktree: string,
@@ -222,6 +229,7 @@ export const computeWorktreeFields = Effect.fn("runs.computeWorktreeFields")(fun
       ? null
       : status
           .map((line) => line.slice(3).replace(/^.* -> /, ""))
-          .filter((file) => !allowed.some((entry) => covers(file, entry))),
+          .filter((file) => !allowed.some((entry) => covers(file, entry)))
+          .sort(),
   );
 });

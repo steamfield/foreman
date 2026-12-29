@@ -125,6 +125,23 @@ it.effect("does not report a tracked path now reached through a linked directory
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "keeps early written paths visible in truncated scope reports regardless of status code",
+  () =>
+    Effect.gen(function* () {
+      const { worktree, runDir, stage, write, git } = yield* setup("- May change: `seed.txt`\n", [
+        "seed.txt",
+      ]);
+      stage(Array.from({ length: 8000 }, (_, i) => `z/${i}-${"x".repeat(130)}`));
+      git(["commit", "-qm", "tracked paths absent from the worktree"]);
+      yield* write("a.txt");
+      const fields = yield* computeWorktreeFields(worktree, runDir);
+      expect(fields.filesWritten).toEqual(["a.txt"]);
+      expect(fields.outsideMayChange?.[0]).toBe("a.txt");
+      expect(fields.worktreeTotals?.outsideMayChange).toBe(8001);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("preserves a leading byte order mark in a file name", () =>
   Effect.gen(function* () {
     const { worktree, runDir, write } = yield* setup("no scope\n", ["seed.txt"]);

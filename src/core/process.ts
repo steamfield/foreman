@@ -93,7 +93,11 @@ const runCommand = Effect.fnUntraced(function* <A>(
   );
 });
 
-/** Runs a command to completion with bounded output, failing on overflow unless a tail is enough. */
+/**
+ * Runs a command with bounded output, failing on overflow unless a tail is enough.
+ * @throws {PermissionDenied} When the caller cannot run the command.
+ * @throws {WorktreeInvalid} When spawning, reading or capturing the requested output fails.
+ */
 export const commandResult = Effect.fnUntraced(function* (
   command: ChildProcess.StandardCommand,
   options: CaptureOptions = {},
@@ -132,6 +136,8 @@ export const commandResult = Effect.fnUntraced(function* (
 /**
  * Runs a listing command and returns every stdout record, however large the listing is. Stderr
  * keeps only its tail. Callers check `code`: a nonzero exit is not a failure here.
+ * @throws {PermissionDenied} When the caller cannot run the command.
+ * @throws {WorktreeInvalid} When spawning or reading the command fails.
  */
 export const commandRecords = Effect.fnUntraced(function* (
   command: ChildProcess.StandardCommand,

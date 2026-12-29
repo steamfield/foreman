@@ -52,4 +52,6 @@ Review and QA confirmed both 10,000-file cases. Preserved a leading U+FEFF in Gi
 
 All five agy logs replayed without decode failures. A live 1.5.32 write completed and the malformed-message probe logged only the known kind. The two agy test files were combined after landing.
 
+Final review moved the overflow test to the read-only hash function. Reverting that function reproduced the test failure. The review also caught a lost scope marker after truncation, a leading U+FEFF stripped from quoted Git paths and unbounded read-only violation warnings. Added regression coverage for each and documented the error paths.
+
 ## Follow-ups
