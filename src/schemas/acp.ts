@@ -63,7 +63,8 @@ export const ToolCall = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.String),
   args: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  rawOutput: Schema.optionalKey(RawOutput),
+  // agy 1.5.32 sends some results, such as read_file's, as plain text.
+  rawOutput: Schema.optionalKey(Schema.Union([Schema.String, RawOutput])),
   // Entries other than diffs are skipped, so content is decoded entry by entry.
   content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   locations: Schema.optionalKey(Schema.Array(ToolLocation)),
