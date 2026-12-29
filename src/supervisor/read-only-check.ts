@@ -7,7 +7,7 @@
  */
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import { commandResult } from "../core/process";
+import { commandRecords } from "../core/process";
 import { readGitStatus } from "../core/runs/worktree";
 import { WorktreeInvalid } from "../errors";
 import type { ProviderId } from "../providers/contract";
@@ -72,7 +72,7 @@ function unquoteGitPath(path: string): string {
 }
 
 /** The path a `git status --porcelain` line names; the destination for a rename. */
-export const statusPath = (line: string) => unquoteGitPath(line.slice(3).replace(/.* -> /, ""));
+export const statusPath = (line: string) => unquoteGitPath(line.slice(3).replace(/^.* -> /, ""));
 
 /**
  * Pairs each changed path with its status code and content hash, so a rewrite of a file that
@@ -135,18 +135,20 @@ export function stdinPathLine(path: string): string {
 const hashFiles = Effect.fnUntraced(function* (worktree: string, paths: readonly string[]) {
   if (paths.length === 0) return new Map<string, string>();
   // Paths go on stdin, one per line: a large untracked tree would overflow argv (ARG_MAX).
-  const result = yield* commandResult(
+  const result = yield* commandRecords(
     ChildProcess.make("git", ["hash-object", "--stdin-paths"], {
       cwd: worktree,
       stdin: Stream.make(new TextEncoder().encode(`${paths.map(stdinPathLine).join("\n")}\n`)),
     }),
+    "\n",
   );
   if (result.code !== 0)
     return yield* new WorktreeInvalid({
       detail: `git hash-object exited ${result.code} in ${worktree}: ${result.stderr.trim()}. Inspect the worktree, then run foreman status.`,
     });
-  const hashes = result.stdout.split("\n").filter((line) => line !== "");
-  return new Map(paths.map((path, index): [string, string] => [path, hashes[index] ?? "-"]));
+  return new Map(
+    paths.map((path, index): [string, string] => [path, result.records[index] ?? "-"]),
+  );
 });
 
 /**

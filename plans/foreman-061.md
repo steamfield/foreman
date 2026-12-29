@@ -48,4 +48,8 @@ Test cases: Git excludes ignored files, honors negation and keeps tracked writes
 Reproduced both reports with the published binaries. The ignored-file crash in 0.3.1 became a noisy listing in 0.6.0. Large visible listings still fail.
 Plan review added full reads for enforcement, exact totals, scoped Git enumeration and explicit test filters. The 1.5.32 read_file shape lives directly in the regression test. Broader unobserved rawOutput shapes stay invalid so malformed messages remain visible. Release follows the repo's main-only procedure after the implementation phase.
 
+Review and QA confirmed both 10,000-file cases. Preserved a leading U+FEFF in Git paths. The lane review identified the same output limit on read-only snapshots. Verified failure at 26,000 files and switched hash-object to the complete listing reader. Verified that all 26,000 hashes arrived.
+
+All five agy logs replayed without decode failures. A live 1.5.32 write completed and the malformed-message probe logged only the known kind. The two agy test files were combined after landing.
+
 ## Follow-ups
