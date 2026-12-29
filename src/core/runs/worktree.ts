@@ -165,6 +165,13 @@ function boundedFields(
     newInGitStatus: boundedList(newInGitStatus),
     outsideMayChange: outsideMayChange === null ? null : boundedList(outsideMayChange),
   };
+  if (outsideMayChange && fields.outsideMayChange?.length !== outsideMayChange.length) {
+    // Keep scope markers for the written paths in the monitor preview, even when
+    // earlier deletions or pre-existing changes would fill the whole list.
+    const written = new Map(fields.filesWritten.map((file, index) => [file, index]));
+    const rank = (file: string) => written.get(file) ?? written.size;
+    fields.outsideMayChange = boundedList([...outsideMayChange].sort((a, b) => rank(a) - rank(b)));
+  }
   const truncated =
     fields.filesWritten.length < filesWritten.length ||
     fields.newInGitStatus.length < newInGitStatus.length ||
@@ -229,7 +236,6 @@ export const computeWorktreeFields = Effect.fn("runs.computeWorktreeFields")(fun
       ? null
       : status
           .map((line) => line.slice(3).replace(/^.* -> /, ""))
-          .filter((file) => !allowed.some((entry) => covers(file, entry)))
-          .sort(),
+          .filter((file) => !allowed.some((entry) => covers(file, entry))),
   );
 });

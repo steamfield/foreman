@@ -135,10 +135,11 @@ it.effect(
       stage(Array.from({ length: 8000 }, (_, i) => `z/${i}-${"x".repeat(130)}`));
       git(["commit", "-qm", "tracked paths absent from the worktree"]);
       yield* write("a.txt");
+      yield* write("zz.txt");
       const fields = yield* computeWorktreeFields(worktree, runDir);
-      expect(fields.filesWritten).toEqual(["a.txt"]);
-      expect(fields.outsideMayChange?.[0]).toBe("a.txt");
-      expect(fields.worktreeTotals?.outsideMayChange).toBe(8001);
+      expect(fields.filesWritten).toEqual(["a.txt", "zz.txt"]);
+      expect(fields.outsideMayChange?.slice(0, 2)).toEqual(["a.txt", "zz.txt"]);
+      expect(fields.worktreeTotals?.outsideMayChange).toBe(8002);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
