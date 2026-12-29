@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-28
+
+### Fixed
+
+- `foreman status` and `foreman wait` skip ignored artifacts in the files written list. Large Git listings no longer fail the command. Each file list is capped at 1 MiB, with exact counts in `worktreeTotals` when any list is shortened. Read-only and cleanup checks still use the full Git status. ([#3](https://github.com/steamfield/foreman/issues/3))
+- foreman accepts plain-text tool results from agy, including file reads and shell commands. A malformed tool or message update now names the update kind in the warning without including its contents. ([#14](https://github.com/steamfield/foreman/issues/14))
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
